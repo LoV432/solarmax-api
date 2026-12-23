@@ -4,6 +4,11 @@ services:
     container_name: solarmaxapi
     restart: unless-stopped
     environment:
+      # cloud (default) or modbus. Modbus only needs MODBUS_HOST, TIMEZONE and the webhooks.
+      # With the cloud login also set, it logs which Modbus bit matches which error code
+      # to data/fault-mapping.jsonl and sends the alerts Modbus can't see yet.
+      - SOURCE=cloud
+      - MODBUS_HOST=
       - USERNAME=
       - PASSWORD=
       - GOODSTYPEID=
@@ -11,5 +16,7 @@ services:
       - MEMBERAUTOID=
       - TIMEZONE=Asia/Karachi
       - DISCORD_WEBHOOK=
+    volumes:
+      - ./data:/app/data
     dns: 
       - 1.1.1.1

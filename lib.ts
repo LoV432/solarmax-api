@@ -124,9 +124,12 @@ export async function getToken() {
     }
   );
   if (!request.success) {
-    return "";
+    throw new Error("Cloud login failed");
   }
   const requestBody = (await request.response.json()) as { token: string };
+  if (!requestBody.token) {
+    throw new Error("Cloud login failed");
+  }
   return requestBody.token;
 }
 
@@ -161,7 +164,7 @@ export async function getLogs(token: string) {
     fetchBody
   );
   if (!request.success) {
-    return { total_error_num: 0, infoerror: [] };
+    throw new Error("Failed to get logs");
   }
   const requestBody = (await request.response.json()) as Logs;
   //console.log(requestBody);
@@ -192,7 +195,7 @@ export async function getBatteryPercent(token: string) {
     fetchBody
   );
   if (!request.success) {
-    return { SOC: -1 };
+    throw new Error("Failed to get battery percent");
   }
   const requestBody = (await request.response.json()) as Battery;
   //console.log(requestBody);
@@ -223,7 +226,7 @@ export async function getHealthCheck(token: string) {
     fetchBody
   );
   if (!request.success) {
-    return { "AllGroupList": [] };
+    throw new Error("Failed to get health check");
   }
   const requestBody = (await request.response.json()) as HealthCheck;
   //console.log(requestBody);
