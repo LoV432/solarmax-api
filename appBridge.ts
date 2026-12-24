@@ -18,6 +18,8 @@ const ILLEGAL_FUNCTION = 1;
 // The app stops waiting after 2.5 seconds and doesn't number its requests, so
 // it would take a late reply for the answer to its next request.
 const APP_TIMEOUT_MS = 2400;
+// The app refreshes every 10 seconds, so keep the connection open in between.
+const APP_HOLD_MS = 15000;
 
 export function startAppBridge(
   connection: ModbusConnection,
@@ -89,6 +91,7 @@ function handleApp(
     if (pdu[0] === READ || (isWrite && allowWrites)) {
       const deadline = Date.now() + APP_TIMEOUT_MS;
       try {
+        connection.hold(APP_HOLD_MS);
         reply = await connection.request(pdu, () => {
           return !socket.destroyed && Date.now() < deadline;
         });
@@ -100,7 +103,11 @@ function handleApp(
         return;
       }
       if (Date.now() >= deadline) {
+        console.error("App request failed: the reply was too late");
         return;
+      }
+      if (reply[0] === (READ | 0x80) && pdu.length === 5) {
+        reply = emptyReply(pdu.readUInt16BE(3));
       }
     } else {
       console.log(`Blocked function ${pdu[0]} from the app`);
@@ -113,4 +120,15 @@ function handleApp(
     replyHeader.writeUInt16BE(reply.length + 1, 4);
     socket.write(Buffer.concat([replyHeader, reply]));
   };
+}
+
+// The app asks for some values that not every inverter has, like a second
+// battery. It doesn't understand the inverter's refusal: it waits 2.5 seconds
+// for each one, which adds up to more than the 20 seconds after which it starts
+// over, so it never shows anything. It also crashes on some missing values.
+function emptyReply(count: number) {
+  const reply = Buffer.alloc(2 + count * 2);
+  reply[0] = READ;
+  reply[1] = count * 2;
+  return reply;
 }

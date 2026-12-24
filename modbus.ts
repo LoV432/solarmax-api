@@ -8,6 +8,8 @@ const TIMEOUT_MS = 5000;
 const RETRY_AFTER_MS = 3000;
 
 const IDLE_CLOSE_MS = 1000;
+// The dongle refuses a new connection for about a second after the last one.
+const REOPEN_AFTER_MS = 1500;
 
 const ERROR_REGISTER = 0x101e; // First of 3 fault registers
 const BATTERY_REGISTER = 0x2000; // Battery SOC
@@ -118,6 +120,8 @@ export class ModbusConnection {
   private transactionId = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | undefined;
+  private holdUntil = 0;
+  private closedAt = 0;
 
   constructor(
     private host: string,
@@ -125,6 +129,11 @@ export class ModbusConnection {
     private unitId: number,
     private keepOpen: boolean
   ) {}
+
+  // Keeps the connection open for this long even if nothing is sent.
+  hold(ms: number) {
+    this.holdUntil = Date.now() + ms;
+  }
 
   // Sends a request without the Modbus TCP header and returns the reply the
   // same way. isWanted is checked when it's this request's turn.
@@ -143,7 +152,10 @@ export class ModbusConnection {
         throw error;
       } finally {
         if (!this.keepOpen) {
-          this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE_MS);
+          this.idleTimer = setTimeout(
+            () => this.close(),
+            Math.max(IDLE_CLOSE_MS, this.holdUntil - Date.now())
+          );
         }
       }
     });
@@ -153,11 +165,18 @@ export class ModbusConnection {
 
   close() {
     clearTimeout(this.idleTimer);
-    this.socket?.destroy();
-    this.socket = null;
+    if (this.socket) {
+      this.closedAt = Date.now();
+      this.socket.destroy();
+      this.socket = null;
+    }
   }
 
-  private connect(): Promise<net.Socket> {
+  private async connect(): Promise<net.Socket> {
+    const wait = this.closedAt + REOPEN_AFTER_MS - Date.now();
+    if (wait > 0) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host: this.host, port: this.port });
       const timer = setTimeout(
@@ -168,6 +187,7 @@ export class ModbusConnection {
       socket.on("close", () => {
         clearTimeout(timer);
         if (this.socket === socket) {
+          this.closedAt = Date.now();
           this.socket = null;
         }
       });
