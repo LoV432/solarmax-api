@@ -31,9 +31,17 @@ const MAX_RETRY_MS = 1000 * 60;
 const UNREACHABLE_AFTER_MS = 1000 * 60 * 3;
 
 let globals = {
-  lastBatterySOC: -1,
   lastLogDate: DateTime.now().toUTC(),
-  batterSOCThresholds: [45, 65, 85, 95],
+  // The gap between dropAt and riseAt stops repeated alerts when the battery
+  // hovers around a threshold. 45 warns right away when dropping.
+  batteryThresholds: [
+    { level: 45, dropAt: 44, riseAt: 48 },
+    { level: 65, dropAt: 62, riseAt: 65 },
+    { level: 85, dropAt: 82, riseAt: 85 },
+    { level: 95, dropAt: 92, riseAt: 95 },
+  ],
+  // Thresholds the battery is above, null until the first reading
+  batteryAbove: null as Set<number> | null,
   lastHealthCheckStatus: true,
 };
 
@@ -224,31 +232,30 @@ async function execBattery(token: string) {
 }
 
 async function handleBattery(currentSOC: number) {
-  //console.log(globals.lastBatterySOC, currentSOC);
-  if (!(currentSOC >= 0) || globals.lastBatterySOC === currentSOC) {
+  if (!(currentSOC >= 0)) {
     return;
   }
-  if (globals.lastBatterySOC === -1) {
-    globals.lastBatterySOC = currentSOC;
+  const thresholds = globals.batteryThresholds;
+  if (globals.batteryAbove === null) {
+    globals.batteryAbove = new Set(
+      thresholds.map(({ level }) => level).filter((level) => currentSOC >= level)
+    );
     return;
   }
 
-  if (currentSOC > globals.lastBatterySOC) {
-    for (const threshold of globals.batterSOCThresholds) {
-      if (currentSOC >= threshold && globals.lastBatterySOC < threshold) {
-        await discordBatteryMessage(currentSOC, threshold, "1");
-      }
+  const above = globals.batteryAbove;
+  for (const { level, riseAt } of thresholds) {
+    if (!above.has(level) && currentSOC >= riseAt) {
+      above.add(level);
+      await discordBatteryMessage(currentSOC, level, "1");
     }
   }
-  else {
-    const reversedThresholds = [...globals.batterSOCThresholds].reverse();
-    for (const threshold of reversedThresholds) {
-      if (currentSOC < threshold && globals.lastBatterySOC >= threshold) {
-        await discordBatteryMessage(currentSOC, threshold, "0");
-      }
+  for (const { level, dropAt } of [...thresholds].reverse()) {
+    if (above.has(level) && currentSOC <= dropAt) {
+      above.delete(level);
+      await discordBatteryMessage(currentSOC, level, "0");
     }
   }
-  globals.lastBatterySOC = currentSOC;
 }
 
 async function execHealthCheck(token: string) {
