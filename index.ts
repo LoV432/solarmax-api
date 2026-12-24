@@ -19,6 +19,7 @@ const MODBUS_PORT = Number(process.env.MODBUS_PORT || 502);
 const MODBUS_UNIT_ID = Number(process.env.MODBUS_UNIT_ID || 1);
 const POLL_SECONDS = Number(process.env.POLL_SECONDS || 30);
 
+const MODBUS_KEEP_OPEN = process.env.MODBUS_KEEP_OPEN === "true";
 const FAULT_MAPPING_LOG =
   process.env.FAULT_MAPPING_LOG || "data/fault-mapping.jsonl";
 
@@ -111,7 +112,12 @@ async function runModbus() {
   if (!(POLL_SECONDS >= 5)) {
     throw new Error("POLL_SECONDS must be 5 or more");
   }
-  const reader = new ModbusReader(MODBUS_HOST, MODBUS_PORT, MODBUS_UNIT_ID);
+  const reader = new ModbusReader(
+    MODBUS_HOST,
+    MODBUS_PORT,
+    MODBUS_UNIT_ID,
+    MODBUS_KEEP_OPEN
+  );
   const mapper = new FaultMapper(FAULT_MAPPING_LOG);
   if (USERNAME && PASSWORD && GOODSID) {
     runFaultMapping(mapper);
@@ -121,7 +127,12 @@ async function runModbus() {
   let lastBits: Set<string> | null = null;
   let lastSuccess = Date.now();
   let failures = 0;
-  console.log(`Reading from ${MODBUS_HOST} every ${POLL_SECONDS} seconds`);
+  console.log(
+    `Reading from ${MODBUS_HOST} every ${POLL_SECONDS} seconds,`,
+    MODBUS_KEEP_OPEN
+      ? "keeping the connection open"
+      : "closing the connection after every read"
+  );
 
   while (true) {
     try {

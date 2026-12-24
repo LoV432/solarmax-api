@@ -73,11 +73,13 @@ export class ModbusReader {
   constructor(
     private host: string,
     private port: number,
-    private unitId: number
+    private unitId: number,
+    private keepOpen: boolean
   ) {}
 
-  // The connection is closed after every read. Some SolarMax inverters are
-  // reported to stop sending data to the cloud while a connection is open.
+  // The connection is closed after every read unless keepOpen is set. Some
+  // SolarMax inverters are reported to stop sending data to the cloud while a
+  // connection is open.
   async readState(): Promise<InverterState> {
     let errors: number[];
     let battery: number[];
@@ -85,7 +87,9 @@ export class ModbusReader {
       errors = await this.read(ERROR_CODE_REGISTER, 3);
       battery = await this.read(BATTERY_REGISTER, 22);
     } finally {
-      this.close();
+      if (!this.keepOpen) {
+        this.close();
+      }
     }
     const bits = new Set<string>();
     for (const register of FAULT_REGISTERS) {
