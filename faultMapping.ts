@@ -14,7 +14,8 @@ const UNMATCHED_AFTER_MS = 60 * MINUTE;
 const KEEP_MS = 24 * 60 * MINUTE;
 const NOISY_AFTER = 20;
 
-// These are the same in the cloud and Modbus, so the cloud is not needed.
+// Both known fault lists agree on these. The others are still checked against
+// the cloud, which also sends the alert if Modbus did not see the fault.
 const isTrusted = (code: number) => code < 32 || (code >= 48 && code <= 51);
 
 type BitChange = {

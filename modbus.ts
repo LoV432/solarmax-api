@@ -9,31 +9,22 @@ const TIMEOUT_MS = 5000;
 // The dongle stopped responding after a 76 register read. 40 is known to work.
 const MAX_REGISTERS = 40;
 
-const ERROR_CODE_REGISTER = 0x101e; // 2 registers, bits 0-31 = error codes 0-31
+const ERROR_REGISTER = 0x101e; // First of 3 fault registers
 const BATTERY_REGISTER = 0x2000; // Battery SOC
-const BATTERY_FAULT_REGISTER = 0x2013; // Battery and backup faults
 
-// 0x1020, 0x2014 and 0x2015 are not documented. They sit next to the known
-// fault registers, so they are watched to find the missing error codes.
-const FAULT_REGISTERS = [0x101e, 0x101f, 0x1020, 0x2013, 0x2014, 0x2015];
-
-// Bit in the battery fault register -> code in errorCodes.ts
-const BATTERY_FAULT_CODES: { [bit: number]: number } = {
-  0: 48, // Battery absent
-  1: 49, // Battery over voltage
-  2: 50, // Low battery
-  3: 51, // Battery discharge over current
-  4: 56, // BMS communication lost
-  5: 62, // Backup over load
-  6: 60, // Backup over dc-bias voltage
-  7: 61, // Backup short circuit
-  8: 40, // Grid N abnormal
-  9: 54, // Neutral live wire reversed
-  // 10 is backup capacitor wear, which has no matching code
-  11: 56, // BMS communication error
-  12: 57, // Internal communication loss(E-M)
-  13: 58, // Internal communication loss(M-D)
+// Every fault register holds 16 error codes in the same order as errorCodes.ts.
+// This is the code of bit 0. Based on the fault list for the SolarMax Onyx in
+// https://github.com/farhanshahlabs/ha_solarmax_onyx_local
+const FIRST_CODE: { [register: number]: number } = {
+  0x101f: 0, // Grid and PV
+  0x101e: 16, // Inverter
+  0x1020: 32, // Meter, logger and parallel
+  0x2013: 48, // Battery and backup
 };
+
+// 0x2014 and 0x2015 are not documented. They sit next to the battery faults, so
+// they are watched to find the codes above 63.
+const FAULT_REGISTERS = [0x101e, 0x101f, 0x1020, 0x2013, 0x2014, 0x2015];
 
 export type InverterState = {
   soc: number | null; // null when the battery isn't reporting
@@ -43,16 +34,8 @@ export type InverterState = {
 // The code in errorCodes.ts, or undefined when the bit is not known yet
 export function codeForBit(key: string): number | undefined {
   const [register, bit] = key.split(":").map(Number);
-  switch (register) {
-    case ERROR_CODE_REGISTER:
-      return bit + 16;
-    case ERROR_CODE_REGISTER + 1:
-      return bit;
-    case BATTERY_FAULT_REGISTER:
-      return BATTERY_FAULT_CODES[bit];
-    default:
-      return undefined;
-  }
+  const firstCode = FIRST_CODE[register];
+  return firstCode === undefined ? undefined : firstCode + bit;
 }
 
 export function codesForBits(bits: Set<string>) {
@@ -84,7 +67,7 @@ export class ModbusReader {
     let errors: number[];
     let battery: number[];
     try {
-      errors = await this.read(ERROR_CODE_REGISTER, 3);
+      errors = await this.read(ERROR_REGISTER, 3);
       battery = await this.read(BATTERY_REGISTER, 22);
     } finally {
       if (!this.keepOpen) {
@@ -95,7 +78,7 @@ export class ModbusReader {
     for (const register of FAULT_REGISTERS) {
       const value =
         register < BATTERY_REGISTER
-          ? errors[register - ERROR_CODE_REGISTER]
+          ? errors[register - ERROR_REGISTER]
           : battery[register - BATTERY_REGISTER];
       for (let bit = 0; bit < 16; bit++) {
         if ((value >> bit) & 1) {
