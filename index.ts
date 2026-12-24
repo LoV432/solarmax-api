@@ -17,7 +17,7 @@ const { TIMEZONE, MODBUS_HOST, USERNAME, PASSWORD, GOODSID } = process.env;
 const SOURCE = process.env.SOURCE || "cloud";
 const MODBUS_PORT = Number(process.env.MODBUS_PORT || 502);
 const MODBUS_UNIT_ID = Number(process.env.MODBUS_UNIT_ID || 1);
-const POLL_SECONDS = Number(process.env.POLL_SECONDS || 10);
+const POLL_SECONDS = Number(process.env.POLL_SECONDS || 30);
 
 const FAULT_MAPPING_LOG =
   process.env.FAULT_MAPPING_LOG || "data/fault-mapping.jsonl";
