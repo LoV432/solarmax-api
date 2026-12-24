@@ -64,6 +64,7 @@ function handleApp(
   const address = socket.remoteAddress;
   console.log("App connected from", address);
   let buffer = Buffer.alloc(0);
+  let latestRequest = 0;
 
   socket.on("data", (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
@@ -87,19 +88,32 @@ function handleApp(
 
   const answer = async (header: Buffer, pdu: Buffer) => {
     const isWrite = WRITES.includes(pdu[0]);
+    // The app drops its current request when another page opens. It would take
+    // the reply to that one for the answer to its next request and show values
+    // next to the wrong names, so only the newest request gets a reply.
+    const request = ++latestRequest;
+    const isLatest = () => request === latestRequest;
     let reply: Buffer;
     if (pdu[0] === READ || (isWrite && allowWrites)) {
       const deadline = Date.now() + APP_TIMEOUT_MS;
       try {
         connection.hold(APP_HOLD_MS);
         reply = await connection.request(pdu, () => {
-          return !socket.destroyed && Date.now() < deadline;
+          return (
+            !socket.destroyed && Date.now() < deadline && (isWrite || isLatest())
+          );
         });
       } catch (error) {
+        if (!isLatest()) {
+          return;
+        }
         console.error(
           "App request failed:",
           error instanceof Error ? error.message : error
         );
+        return;
+      }
+      if (!isLatest()) {
         return;
       }
       if (Date.now() >= deadline) {
