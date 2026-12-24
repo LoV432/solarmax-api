@@ -13,18 +13,16 @@ const ERROR_REGISTER = 0x101e; // First of 3 fault registers
 const BATTERY_REGISTER = 0x2000; // Battery SOC
 
 // Every fault register holds 16 error codes in the same order as errorCodes.ts.
-// This is the code of bit 0. Based on the fault list for the SolarMax Onyx in
-// https://github.com/farhanshahlabs/ha_solarmax_onyx_local
+// This is the code of bit 0. Same mapping as the SolarTouch app uses for hybrid
+// inverters.
 const FIRST_CODE: { [register: number]: number } = {
   0x101f: 0, // Grid and PV
   0x101e: 16, // Inverter
   0x1020: 32, // Meter, logger and parallel
   0x2013: 48, // Battery and backup
+  0x2213: 64, // Battery 2
+  0x202b: 80, // Battery cables, meter phases and generator
 };
-
-// 0x2014 and 0x2015 are not documented. They sit next to the battery faults, so
-// they are watched to find the codes above 63.
-const FAULT_REGISTERS = [0x101e, 0x101f, 0x1020, 0x2013, 0x2014, 0x2015];
 
 export type InverterState = {
   soc: number | null; // null when the battery isn't reporting
@@ -64,31 +62,32 @@ export class ModbusReader {
   // SolarMax inverters are reported to stop sending data to the cloud while a
   // connection is open.
   async readState(): Promise<InverterState> {
-    let errors: number[];
-    let battery: number[];
+    const faults: { [register: number]: number } = {};
+    let soc: number;
     try {
-      errors = await this.read(ERROR_REGISTER, 3);
-      battery = await this.read(BATTERY_REGISTER, 22);
+      const errors = await this.read(ERROR_REGISTER, 3);
+      errors.forEach((value, i) => (faults[ERROR_REGISTER + i] = value));
+      const battery = await this.read(BATTERY_REGISTER, 20);
+      soc = battery[0];
+      faults[0x2013] = battery[0x13];
+      // Read alone because the inverter rejects bigger reads around 0x2213.
+      [faults[0x2213]] = await this.read(0x2213, 1);
+      [faults[0x202b]] = await this.read(0x202b, 1);
     } finally {
       if (!this.keepOpen) {
         this.close();
       }
     }
     const bits = new Set<string>();
-    for (const register of FAULT_REGISTERS) {
-      const value =
-        register < BATTERY_REGISTER
-          ? errors[register - ERROR_REGISTER]
-          : battery[register - BATTERY_REGISTER];
+    for (const [register, value] of Object.entries(faults)) {
       for (let bit = 0; bit < 16; bit++) {
         if ((value >> bit) & 1) {
-          bits.add(`0x${register.toString(16)}:${bit}`);
+          bits.add(`0x${Number(register).toString(16)}:${bit}`);
         }
       }
     }
     const codes = codesForBits(bits);
     const batteryOffline = codes.has(48) || codes.has(56);
-    const soc = battery[0];
     return { soc: batteryOffline || soc > 100 ? null : soc, bits };
   }
 
