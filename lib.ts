@@ -68,7 +68,7 @@ export async function discordLogsMessage(
       errorMessage =
         status === "1"
           ? "⚡️✅ Grid power outage ended"
-          : "⚡️❌ Gird power outage started - Everything is on UPS now";
+          : "⚡️❌ Grid power outage started - Everything is on UPS now";
       break;
 
     case "50":

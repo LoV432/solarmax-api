@@ -182,7 +182,10 @@ async function runModbus() {
       await updateHealth(true);
     } catch (error) {
       failures++;
-      console.error("Modbus read failed:", error);
+      console.error(
+        "Modbus read failed:",
+        error instanceof Error ? error.message : error
+      );
       if (Date.now() - lastSuccess > UNREACHABLE_AFTER_MS) {
         await updateHealth(false);
       }

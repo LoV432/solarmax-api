@@ -5,6 +5,7 @@ import net from "node:net";
 // Modbus has no login and can change inverter settings.
 const READ_HOLDING_REGISTERS = 0x03;
 const TIMEOUT_MS = 5000;
+const RETRY_AFTER_MS = 3000;
 
 // The dongle stopped responding after a 76 register read. 40 is known to work.
 const MAX_REGISTERS = 40;
@@ -58,10 +59,21 @@ export class ModbusReader {
     private keepOpen: boolean
   ) {}
 
+  // The dongle misses a request now and then, so a failed read is tried once
+  // more before it counts as an error.
+  async readState(): Promise<InverterState> {
+    try {
+      return await this.readOnce();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+      return await this.readOnce();
+    }
+  }
+
   // The connection is closed after every read unless keepOpen is set. Some
   // SolarMax inverters are reported to stop sending data to the cloud while a
   // connection is open.
-  async readState(): Promise<InverterState> {
+  private async readOnce(): Promise<InverterState> {
     const faults: { [register: number]: number } = {};
     let soc: number;
     try {
