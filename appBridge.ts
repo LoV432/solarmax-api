@@ -1,0 +1,116 @@
+import dgram from "node:dgram";
+import net from "node:net";
+import type { ModbusConnection } from "./modbus";
+
+// Makes the SolarTouch app's local WiFi mode work without the dongle's hotspot.
+// The app broadcasts a search on the phone's network, then opens Modbus TCP to
+// whichever address answered. The dongle doesn't answer that search and only
+// accepts one connection, so we answer it and share our connection.
+const SEARCH_PORT = 48899;
+const SEARCH_MESSAGE = "HF-A11ASSISTHREAD";
+const APP_PORT = 502; // Fixed in the app
+// The app only lists names with a known prefix, "S9**" is shown as "6000SP_"
+const DEVICE_NAME = "S9**Onyx";
+
+const READ = 0x03;
+const WRITES = [0x06, 0x10];
+const ILLEGAL_FUNCTION = 1;
+// The app stops waiting after 2.5 seconds and doesn't number its requests, so
+// it would take a late reply for the answer to its next request.
+const APP_TIMEOUT_MS = 2400;
+
+export function startAppBridge(
+  connection: ModbusConnection,
+  allowWrites: boolean
+) {
+  const search = dgram.createSocket("udp4");
+  search.on("message", (message, from) => {
+    if (message.toString("latin1").startsWith(SEARCH_MESSAGE)) {
+      console.log("SolarTouch search from", from.address);
+      const { address } = search.address();
+      search.send(
+        `${address},000000000000,${DEVICE_NAME}`,
+        from.port,
+        from.address
+      );
+    }
+  });
+  search.on("error", (error) => {
+    console.error("App bridge search failed:", error.message);
+  });
+  search.bind(SEARCH_PORT);
+
+  const server = net.createServer((socket) => {
+    handleApp(socket, connection, allowWrites);
+  });
+  server.on("error", (error) => {
+    console.error("App bridge failed:", error.message);
+  });
+  server.listen(APP_PORT, "0.0.0.0", () => {
+    console.log(
+      "App bridge is ready,",
+      allowWrites ? "the app can change settings" : "read-only"
+    );
+  });
+}
+
+function handleApp(
+  socket: net.Socket,
+  connection: ModbusConnection,
+  allowWrites: boolean
+) {
+  const address = socket.remoteAddress;
+  console.log("App connected from", address);
+  let buffer = Buffer.alloc(0);
+
+  socket.on("data", (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    while (buffer.length >= 6) {
+      const length = buffer.readUInt16BE(4);
+      if (buffer.readUInt16BE(2) !== 0 || length < 2 || length > 254) {
+        socket.destroy();
+        return;
+      }
+      if (buffer.length < 6 + length) {
+        return;
+      }
+      const header = buffer.subarray(0, 7);
+      const pdu = buffer.subarray(7, 6 + length);
+      buffer = buffer.subarray(6 + length);
+      answer(header, pdu);
+    }
+  });
+  socket.on("error", () => {});
+  socket.on("close", () => console.log("App disconnected from", address));
+
+  const answer = async (header: Buffer, pdu: Buffer) => {
+    const isWrite = WRITES.includes(pdu[0]);
+    let reply: Buffer;
+    if (pdu[0] === READ || (isWrite && allowWrites)) {
+      const deadline = Date.now() + APP_TIMEOUT_MS;
+      try {
+        reply = await connection.request(pdu, () => {
+          return !socket.destroyed && Date.now() < deadline;
+        });
+      } catch (error) {
+        console.error(
+          "App request failed:",
+          error instanceof Error ? error.message : error
+        );
+        return;
+      }
+      if (Date.now() >= deadline) {
+        return;
+      }
+    } else {
+      console.log(`Blocked function ${pdu[0]} from the app`);
+      reply = Buffer.from([pdu[0] | 0x80, ILLEGAL_FUNCTION]);
+    }
+    if (socket.destroyed) {
+      return;
+    }
+    const replyHeader = Buffer.from(header);
+    replyHeader.writeUInt16BE(reply.length + 1, 4);
+    socket.write(Buffer.concat([replyHeader, reply]));
+  };
+}

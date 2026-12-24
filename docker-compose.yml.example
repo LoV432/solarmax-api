@@ -9,6 +9,9 @@ services:
       # to data/fault-mapping.jsonl and sends the alerts Modbus can't see yet.
       - SOURCE=cloud
       - MODBUS_HOST=
+      # Lets the SolarTouch app connect over your WiFi. Needs modbus and network_mode: host.
+      # - APP_BRIDGE=true
+      # - APP_ALLOW_WRITES=true
       - USERNAME=
       - PASSWORD=
       - GOODSTYPEID=

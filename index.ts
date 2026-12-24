@@ -9,7 +9,8 @@ import {
   convertToUTC,
   discordHealthCheckMessage,
 } from "./lib";
-import { ModbusReader, codesForBits } from "./modbus";
+import { ModbusConnection, ModbusReader, codesForBits } from "./modbus";
+import { startAppBridge } from "./appBridge";
 import { FaultMapper } from "./faultMapping";
 import dotenv from "dotenv";
 dotenv.config();
@@ -20,6 +21,8 @@ const MODBUS_UNIT_ID = Number(process.env.MODBUS_UNIT_ID || 1);
 const POLL_SECONDS = Number(process.env.POLL_SECONDS || 30);
 
 const MODBUS_KEEP_OPEN = process.env.MODBUS_KEEP_OPEN === "true";
+const APP_BRIDGE = process.env.APP_BRIDGE === "true";
+const APP_ALLOW_WRITES = process.env.APP_ALLOW_WRITES === "true";
 const FAULT_MAPPING_LOG =
   process.env.FAULT_MAPPING_LOG || "data/fault-mapping.jsonl";
 
@@ -120,12 +123,16 @@ async function runModbus() {
   if (!(POLL_SECONDS >= 5)) {
     throw new Error("POLL_SECONDS must be 5 or more");
   }
-  const reader = new ModbusReader(
+  const connection = new ModbusConnection(
     MODBUS_HOST,
     MODBUS_PORT,
     MODBUS_UNIT_ID,
     MODBUS_KEEP_OPEN
   );
+  const reader = new ModbusReader(connection);
+  if (APP_BRIDGE) {
+    startAppBridge(connection, APP_ALLOW_WRITES);
+  }
   const mapper = new FaultMapper(FAULT_MAPPING_LOG);
   if (USERNAME && PASSWORD && GOODSID) {
     runFaultMapping(mapper);
