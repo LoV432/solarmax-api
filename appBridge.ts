@@ -1,6 +1,7 @@
 import dgram from "node:dgram";
 import net from "node:net";
 import type { ModbusConnection } from "./modbus";
+import { ReadAhead } from "./readAhead";
 
 // Makes the SolarTouch app's local WiFi mode work without the dongle's hotspot.
 // The app broadcasts a search on the phone's network, then opens Modbus TCP to
@@ -42,8 +43,9 @@ export function startAppBridge(
   });
   search.bind(SEARCH_PORT);
 
+  const readAhead = new ReadAhead(connection);
   const server = net.createServer((socket) => {
-    handleApp(socket, connection, allowWrites);
+    handleApp(socket, connection, readAhead, allowWrites);
   });
   server.on("error", (error) => {
     console.error("App bridge failed:", error.message);
@@ -59,6 +61,7 @@ export function startAppBridge(
 function handleApp(
   socket: net.Socket,
   connection: ModbusConnection,
+  readAhead: ReadAhead,
   allowWrites: boolean
 ) {
   const address = socket.remoteAddress;
@@ -98,11 +101,15 @@ function handleApp(
       const deadline = Date.now() + APP_TIMEOUT_MS;
       try {
         connection.hold(APP_HOLD_MS);
-        reply = await connection.request(pdu, () => {
-          return (
-            !socket.destroyed && Date.now() < deadline && (isWrite || isLatest())
-          );
-        });
+        const isWanted = () =>
+          !socket.destroyed && Date.now() < deadline && (isWrite || isLatest());
+        if (isWrite) {
+          readAhead.clear();
+          reply = await connection.request(pdu, isWanted);
+          readAhead.clear();
+        } else {
+          reply = await readAhead.read(pdu, isWanted);
+        }
       } catch (error) {
         if (!isLatest()) {
           return;

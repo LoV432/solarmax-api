@@ -4,7 +4,14 @@ import net from "node:net";
 // The poller only uses function 0x03 (read holding registers) on purpose: Modbus
 // has no login and can change inverter settings.
 const READ_HOLDING_REGISTERS = 0x03;
-const TIMEOUT_MS = 5000;
+const CONNECT_TIMEOUT_MS = 5000;
+// Replies normally take 0.1 to 0.4 seconds, but now and then one never comes.
+const REPLY_TIMEOUT_MS = 2300;
+const ASK_AGAIN_AFTER_MS = 900;
+// The dongle's WiFi stalls for a few seconds at times. Waiting on the same
+// connection is quicker than a new one, which the dongle often refuses.
+const MAX_SILENCE_MS = 8000;
+const CONNECT_AGAIN_AFTER_MS = 500;
 const RETRY_AFTER_MS = 3000;
 
 const IDLE_CLOSE_MS = 1000;
@@ -25,6 +32,10 @@ const FIRST_CODE: { [register: number]: number } = {
   0x2213: 64, // Battery 2
   0x202b: 80, // Battery cables, meter phases and generator
 };
+
+class ReplyTimeout extends Error {}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export type InverterState = {
   soc: number | null; // null when the battery isn't reporting
@@ -58,7 +69,7 @@ export class ModbusReader {
     try {
       return await this.readOnce();
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+      await sleep(RETRY_AFTER_MS);
       return await this.readOnce();
     }
   }
@@ -122,6 +133,7 @@ export class ModbusConnection {
   private idleTimer: NodeJS.Timeout | undefined;
   private holdUntil = 0;
   private closedAt = 0;
+  private heardAt = 0; // Last time the dongle sent anything
 
   constructor(
     private host: string,
@@ -147,8 +159,11 @@ export class ModbusConnection {
         const socket = this.socket ?? (await this.connect());
         return await this.exchange(socket, pdu);
       } catch (error) {
-        // A late reply must never be taken for the answer to a newer request.
-        this.close();
+        // A late reply is skipped by its number, so the connection can stay.
+        const timedOut = error instanceof ReplyTimeout;
+        if (!timedOut || Date.now() - this.heardAt > MAX_SILENCE_MS) {
+          this.close();
+        }
         throw error;
       } finally {
         if (!this.keepOpen) {
@@ -175,14 +190,29 @@ export class ModbusConnection {
   private async connect(): Promise<net.Socket> {
     const wait = this.closedAt + REOPEN_AFTER_MS - Date.now();
     if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      await sleep(wait);
     }
+    const giveUpAt = Date.now() + REPLY_TIMEOUT_MS;
+    while (true) {
+      try {
+        return await this.connectOnce();
+      } catch (error) {
+        if (Date.now() + CONNECT_AGAIN_AFTER_MS > giveUpAt) {
+          throw error;
+        }
+        await sleep(CONNECT_AGAIN_AFTER_MS);
+      }
+    }
+  }
+
+  private connectOnce(): Promise<net.Socket> {
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host: this.host, port: this.port });
       const timer = setTimeout(
         () => socket.destroy(new Error("Modbus connection timed out")),
-        TIMEOUT_MS
+        CONNECT_TIMEOUT_MS
       );
+      socket.setNoDelay(true);
       socket.on("error", reject);
       socket.on("close", () => {
         clearTimeout(timer);
@@ -194,25 +224,31 @@ export class ModbusConnection {
       socket.once("connect", () => {
         clearTimeout(timer);
         this.socket = socket;
+        this.heardAt = Date.now();
         resolve(socket);
       });
     });
   }
 
   private exchange(socket: net.Socket, pdu: Buffer): Promise<Buffer> {
-    this.transactionId = (this.transactionId + 1) & 0xffff;
-    const id = this.transactionId;
+    const ids = new Set<number>();
+    const send = () => {
+      this.transactionId = (this.transactionId + 1) & 0xffff;
+      ids.add(this.transactionId);
 
-    const header = Buffer.alloc(7);
-    header.writeUInt16BE(id, 0);
-    header.writeUInt16BE(pdu.length + 1, 4); // Bytes that follow
-    header.writeUInt8(this.unitId, 6);
+      const header = Buffer.alloc(7);
+      header.writeUInt16BE(this.transactionId, 0);
+      header.writeUInt16BE(pdu.length + 1, 4); // Bytes that follow
+      header.writeUInt8(this.unitId, 6);
+      socket.write(Buffer.concat([header, pdu]));
+    };
 
     return new Promise((resolve, reject) => {
       let buffer = Buffer.alloc(0);
 
       const finish = (error: Error | null, reply = Buffer.alloc(0)) => {
         clearTimeout(timer);
+        clearTimeout(askAgainTimer);
         socket.off("data", onData);
         socket.off("error", onError);
         socket.off("close", onClose);
@@ -221,33 +257,42 @@ export class ModbusConnection {
       const onError = (error: Error) => finish(error);
       const onClose = () => finish(new Error("Modbus connection closed"));
       const onData = (chunk: Buffer) => {
+        this.heardAt = Date.now();
         buffer = Buffer.concat([buffer, chunk]);
-        if (buffer.length < 9) {
-          return;
-        }
-        const end = 6 + buffer.readUInt16BE(4);
-        if (
-          buffer.readUInt16BE(0) !== id ||
-          buffer[6] !== this.unitId ||
-          (buffer[7] & 0x7f) !== pdu[0] ||
-          end < 9 ||
-          end > 260
-        ) {
-          return finish(new Error("Unexpected Modbus reply"));
-        }
-        if (buffer.length >= end) {
-          finish(null, buffer.subarray(7, end));
+        while (buffer.length >= 9) {
+          const end = 6 + buffer.readUInt16BE(4);
+          if (buffer.readUInt16BE(2) !== 0 || end < 9 || end > 260) {
+            return finish(new Error("Unexpected Modbus reply"));
+          }
+          if (buffer.length < end) {
+            return;
+          }
+          const reply = buffer.subarray(0, end);
+          buffer = buffer.subarray(end);
+          if (!ids.has(reply.readUInt16BE(0))) {
+            continue; // Second answer to an earlier read that was sent twice
+          }
+          if (reply[6] !== this.unitId || (reply[7] & 0x7f) !== pdu[0]) {
+            return finish(new Error("Unexpected Modbus reply"));
+          }
+          return finish(null, reply.subarray(7));
         }
       };
       const timer = setTimeout(
-        () => finish(new Error("Modbus reply timed out")),
-        TIMEOUT_MS
+        () => finish(new ReplyTimeout("Modbus reply timed out")),
+        REPLY_TIMEOUT_MS
       );
+      // Only reads are sent twice, a write must never be repeated.
+      const askAgainTimer = setTimeout(() => {
+        if (pdu[0] === READ_HOLDING_REGISTERS) {
+          send();
+        }
+      }, ASK_AGAIN_AFTER_MS);
 
       socket.on("data", onData);
       socket.on("error", onError);
       socket.on("close", onClose);
-      socket.write(Buffer.concat([header, pdu]));
+      send();
     });
   }
 }
