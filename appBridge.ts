@@ -21,6 +21,8 @@ const ILLEGAL_FUNCTION = 1;
 const APP_TIMEOUT_MS = 2400;
 // The app refreshes every 10 seconds, so keep the connection open in between.
 const APP_HOLD_MS = 15000;
+// The app sends each request in one go, so older leftovers are not part of one.
+const LEFTOVER_MS = 1000;
 
 export function startAppBridge(
   connection: ModbusConnection,
@@ -67,14 +69,23 @@ function handleApp(
   const address = socket.remoteAddress;
   console.log("App connected from", address);
   let buffer = Buffer.alloc(0);
+  let receivedAt = 0;
   let latestRequest = 0;
 
   socket.on("data", (chunk) => {
+    if (Date.now() - receivedAt > LEFTOVER_MS) {
+      buffer = Buffer.alloc(0);
+    }
+    receivedAt = Date.now();
     buffer = Buffer.concat([buffer, chunk]);
     while (buffer.length >= 6) {
       const length = buffer.readUInt16BE(4);
       if (buffer.readUInt16BE(2) !== 0 || length < 2 || length > 254) {
-        socket.destroy();
+        // The app sends some requests in their Bluetooth form, for example on
+        // the hybrid "Other" page. It logs out if the connection closes, so
+        // ignore them and let it carry on with its next request.
+        console.log("Ignored an unreadable request from the app");
+        buffer = Buffer.alloc(0);
         return;
       }
       if (buffer.length < 6 + length) {
