@@ -44,27 +44,23 @@ const NODES = {
   inverter: { x: 170, y: 26, name: '' },
   grid: { x: 415, y: 26, name: 'Grid' },
   battery: { x: 170, y: 176, name: 'Battery' },
-  backup: { x: 255, y: 176, name: 'Backup' },
-  home: { x: 340, y: 176, name: 'Home' },
+  house: { x: 292, y: 176, name: 'House' },
   gen: { x: 35, y: 176, name: 'GEN port' },
 };
 const WIRES = {
-  // Shared by the grid, backup and home
-  'bus-left': 'M195 26H255',
-  'bus-right': 'M255 26H340',
+  bus: 'M195 26H292', // Shared by the grid and the house
   solar: 'M60 26H145',
   battery: 'M170 50V151',
   gen: 'M150 46L53 157',
-  backup: 'M255 26V151',
-  home: 'M340 26V151',
-  grid: 'M390 26H340',
+  house: 'M292 26V151',
+  grid: 'M390 26H292',
 };
 
 function drawFlow() {
   const wires = Object.entries(WIRES).map(
     ([key, path]) => `
       <path id="wire-${key}" class="wire" d="${path}" />
-      ${key.startsWith('bus') ? '' : `<circle id="dot-${key}" class="dot" r="4.5" visibility="hidden">
+      ${key === 'bus' ? '' : `<circle id="dot-${key}" class="dot" r="4.5" visibility="hidden">
         <animateMotion dur="2.5s" repeatCount="indefinite" calcMode="linear"
           keyTimes="0;1" keyPoints="0;1"><mpath href="#wire-${key}" /></animateMotion>
       </circle>`}`
@@ -113,15 +109,14 @@ function showLive({ power, pv, grid, backup, battery, temperature }) {
   setFlow('solar', power.pv);
   setFlow('grid', power.grid, power.grid < 0);
   setFlow('battery', power.battery, power.battery > 0);
-  setFlow('backup', power.backup);
-  setFlow('home', power.home);
+  // The house runs on the backup output. What is wired to the grid side of the
+  // inverter (power.home) is not shown, almost nothing is.
+  setFlow('house', power.backup);
   setFlow('gen', power.gen);
-  const isAnyOn = (...watts) => watts.some((w) => Math.abs(w) >= IDLE_WATTS);
-  $('wire-bus-left').classList.toggle(
+  $('wire-bus').classList.toggle(
     'on',
-    isAnyOn(power.grid, power.backup, power.home)
+    [power.grid, power.backup].some((watts) => Math.abs(watts) >= IDLE_WATTS)
   );
-  $('wire-bus-right').classList.toggle('on', isAnyOn(power.grid, power.home));
   $('node-inverter').classList.add('on');
   $('node-battery').querySelector('.soc').textContent = `SOC: ${battery.soc}%`;
 
@@ -131,7 +126,7 @@ function showLive({ power, pv, grid, backup, battery, temperature }) {
       `${voltage} V · ${current} A`,
     ]),
     ['Grid', `${grid.voltage} V · ${grid.frequency} Hz`],
-    ['Backup output', `${backup.voltage} V · ${backup.current} A`],
+    ['House', `${backup.voltage} V · ${backup.current} A`],
     ['Battery', `${battery.voltage} V · ${battery.current} A`],
     ['Temperature', `Inverter ${temperature}° · Battery ${battery.temperature}°`],
   ];
