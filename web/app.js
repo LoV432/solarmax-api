@@ -41,7 +41,7 @@ async function getJson(url) {
 // ---------------------------------------------------------------- energy flow
 const NODES = {
   solar: { x: 35, y: 26, name: 'Solar' },
-  inverter: { x: 170, y: 26, name: 'Inverter' },
+  inverter: { x: 170, y: 26, name: '' },
   grid: { x: 415, y: 26, name: 'Grid' },
   battery: { x: 170, y: 176, name: 'Battery' },
   backup: { x: 255, y: 176, name: 'Backup' },
@@ -49,9 +49,11 @@ const NODES = {
   gen: { x: 35, y: 176, name: 'GEN port' },
 };
 const WIRES = {
-  bus: 'M195 26H340', // Shared by the grid, backup and home
+  // Shared by the grid, backup and home
+  'bus-left': 'M195 26H255',
+  'bus-right': 'M255 26H340',
   solar: 'M60 26H145',
-  battery: 'M170 104V151',
+  battery: 'M170 50V151',
   gen: 'M150 46L53 157',
   backup: 'M255 26V151',
   home: 'M340 26V151',
@@ -62,7 +64,7 @@ function drawFlow() {
   const wires = Object.entries(WIRES).map(
     ([key, path]) => `
       <path id="wire-${key}" class="wire" d="${path}" />
-      ${key === 'bus' ? '' : `<circle id="dot-${key}" class="dot" r="4.5" visibility="hidden">
+      ${key.startsWith('bus') ? '' : `<circle id="dot-${key}" class="dot" r="4.5" visibility="hidden">
         <animateMotion dur="2.5s" repeatCount="indefinite" calcMode="linear"
           keyTimes="0;1" keyPoints="0;1"><mpath href="#wire-${key}" /></animateMotion>
       </circle>`}`
@@ -114,10 +116,12 @@ function showLive({ power, pv, grid, backup, battery, temperature }) {
   setFlow('backup', power.backup);
   setFlow('home', power.home);
   setFlow('gen', power.gen);
-  $('wire-bus').classList.toggle(
+  const isAnyOn = (...watts) => watts.some((w) => Math.abs(w) >= IDLE_WATTS);
+  $('wire-bus-left').classList.toggle(
     'on',
-    [power.grid, power.backup, power.home].some((w) => Math.abs(w) >= IDLE_WATTS)
+    isAnyOn(power.grid, power.backup, power.home)
   );
+  $('wire-bus-right').classList.toggle('on', isAnyOn(power.grid, power.home));
   $('node-inverter').classList.add('on');
   $('node-battery').querySelector('.soc').textContent = `SOC: ${battery.soc}%`;
 
