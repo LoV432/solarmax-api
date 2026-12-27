@@ -1,7 +1,13 @@
 import getSignKey from "./sign";
 import { DateTime } from "luxon";
 import { errorCodes } from "./errorCodes";
-import type { Logs, Battery, HealthCheck } from "./types.d.ts";
+import type {
+  Logs,
+  Battery,
+  HealthCheck,
+  PlantDay,
+  PlantPeriod,
+} from "./types.d.ts";
 import dotenv from "dotenv";
 dotenv.config();
 const {
@@ -231,6 +237,34 @@ export async function getHealthCheck(token: string) {
   const requestBody = (await request.response.json()) as HealthCheck;
   //console.log(requestBody);
   return requestBody;
+}
+
+// The website's graph data. The date is a day, a month ("2026-12") or a year.
+export async function getPlantCurve(
+  token: string,
+  plantId: string,
+  date: string
+) {
+  const request = await safeFetch(
+    "https://www.cloudinverter.net/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2/Inverterapi/groupAreaCurve",
+    {
+      headers: {
+        authorization: token,
+        "content-type": "application/json",
+        Cookie: `timezone=${TIMEZONE}`,
+      },
+      body: JSON.stringify({
+        sign: getSignKey({ groupID: plantId, date }),
+        groupID: plantId,
+        date,
+      }),
+      method: "POST",
+    }
+  );
+  if (!request.success) {
+    throw new Error("Failed to get the plant curve");
+  }
+  return (await request.response.json()) as PlantDay | PlantPeriod[];
 }
 
 export async function discordHealthCheckMessage(status: string) {

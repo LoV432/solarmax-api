@@ -12,6 +12,8 @@ services:
       # Lets the SolarTouch app connect over your WiFi. Needs modbus and network_mode: host.
       # - APP_BRIDGE=true
       # - APP_ALLOW_WRITES=true
+      # Dashboard. Needs modbus, and the cloud login for its graphs. It has no login of its own.
+      # - DASHBOARD_PORT=8095
       - USERNAME=
       - PASSWORD=
       - GOODSTYPEID=

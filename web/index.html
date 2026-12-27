@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Solar</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☀️</text></svg>"
+    />
+    <link rel="stylesheet" href="uPlot.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <header class="card title">
+        <h1>Home</h1>
+        <span id="status" class="tag">Connecting</span>
+        <span id="updated"></span>
+      </header>
+
+      <section class="card">
+        <h2>Energy Flow</h2>
+        <svg id="flow" viewBox="0 0 450 262" role="img" aria-label="Live energy flow">
+          <defs>
+            <g id="icon-solar">
+              <path d="M-9-8H9L13 5H-13ZM-11-2H11M-3-8L-4 5M3-8L4 5M0 5V9M-6 9H6" />
+            </g>
+            <g id="icon-inverter">
+              <rect x="-12" y="-11" width="24" height="22" rx="2" />
+              <rect x="-2" y="-5" width="4" height="10" rx="2" class="solid" />
+            </g>
+            <g id="icon-grid">
+              <path d="M-7 13L-2-13H2L7 13M-10-7H10M-8-1H8M-10-7V-4M10-7V-4M-8-1V2M8-1V2M-4-1L6 9M4-1L-6 9" />
+            </g>
+            <g id="icon-battery">
+              <path d="M-13-8H10V8H-13ZM10-3H13V3H10" />
+              <path d="M1-6L-6 1H-1L-3 6L4-1H-1Z" class="solid" />
+            </g>
+            <g id="icon-backup">
+              <path d="M-8-13H8V13H-8ZM-8-3H8M-4-9V-6M-4 1V6" />
+            </g>
+            <g id="icon-gen">
+              <rect x="-12" y="-12" width="24" height="24" rx="1" />
+              <path d="M-6-7H6V7H-6ZM-3-3H3V1H-3Z" />
+            </g>
+            <g id="icon-home">
+              <path d="M-13 1L0-12L13 1M-9-2V12H9V-2M-3 12V4H3V12" />
+            </g>
+          </defs>
+        </svg>
+        <dl id="details"></dl>
+      </section>
+
+      <section class="card">
+        <div class="bar">
+          <h2>Power Curve</h2>
+          <div class="date">
+            <button id="previous-day" aria-label="Previous day">‹</button>
+            <input id="day" type="date" aria-label="Day" />
+            <button id="next-day" aria-label="Next day">›</button>
+          </div>
+        </div>
+        <div id="power"></div>
+      </section>
+
+      <section class="card">
+        <div class="bar">
+          <h2>Energy</h2>
+          <div class="date">
+            <div class="switch">
+              <button id="by-month" aria-pressed="true">Month</button>
+              <button id="by-year" aria-pressed="false">Year</button>
+            </div>
+            <button id="previous-period" aria-label="Previous period">‹</button>
+            <output id="period"></output>
+            <button id="next-period" aria-label="Next period">›</button>
+          </div>
+        </div>
+        <div id="energy"></div>
+      </section>
+    </main>
+    <script src="uPlot.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

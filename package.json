@@ -12,7 +12,8 @@
     "crypto-js": "^4.2.0",
     "dotenv": "^16.4.5",
     "luxon": "^3.4.4",
-    "tsx": "^4.16.4"
+    "tsx": "^4.16.4",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "@types/crypto-js": "^4.2.2",

@@ -98,7 +98,7 @@ export class ModbusReader {
     return { soc: batteryOffline || soc > 100 ? null : soc, bits };
   }
 
-  private async read(address: number, count: number): Promise<number[]> {
+  async read(address: number, count: number): Promise<number[]> {
     const pdu = Buffer.alloc(5);
     pdu.writeUInt8(READ_HOLDING_REGISTERS, 0);
     pdu.writeUInt16BE(address, 1);

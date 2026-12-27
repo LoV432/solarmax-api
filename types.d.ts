@@ -62,3 +62,29 @@ export type HealthCheck = {
           "Unit": string
       } []
 }
+
+// By inverter serial number. Watts, sent as text.
+export type PlantDay = {
+  [serial: string]: {
+    data?: {
+      inTime: string; // HH:mm:ss
+      Production: string;
+      powerGrid: string;
+      Consumption: string;
+      genload: string;
+      powerBattery: string;
+      SOC: string;
+    }[];
+  };
+};
+
+// One day of a month or one month of a year, in kWh
+export type PlantPeriod = {
+  day?: number;
+  month?: number;
+  Production: number;
+  Consumption: number;
+  powerToGrid: number;
+  powerFromGrid: number;
+  genload: number;
+};

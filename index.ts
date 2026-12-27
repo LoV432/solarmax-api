@@ -12,6 +12,8 @@ import {
 import { ModbusConnection, ModbusReader, codesForBits } from "./modbus";
 import { startAppBridge } from "./appBridge";
 import { FaultMapper } from "./faultMapping";
+import { CloudGraphs, startDashboard } from "./dashboard";
+import { LiveData } from "./telemetry";
 import dotenv from "dotenv";
 dotenv.config();
 const { TIMEZONE, MODBUS_HOST, USERNAME, PASSWORD, GOODSID } = process.env;
@@ -23,6 +25,7 @@ const POLL_SECONDS = Number(process.env.POLL_SECONDS || 30);
 const MODBUS_KEEP_OPEN = process.env.MODBUS_KEEP_OPEN === "true";
 const APP_BRIDGE = process.env.APP_BRIDGE === "true";
 const APP_ALLOW_WRITES = process.env.APP_ALLOW_WRITES === "true";
+const DASHBOARD_PORT = Number(process.env.DASHBOARD_PORT || 0);
 const FAULT_MAPPING_LOG =
   process.env.FAULT_MAPPING_LOG || "data/fault-mapping.jsonl";
 
@@ -132,6 +135,14 @@ async function runModbus() {
   const reader = new ModbusReader(connection);
   if (APP_BRIDGE) {
     startAppBridge(connection, APP_ALLOW_WRITES);
+  }
+  if (DASHBOARD_PORT) {
+    startDashboard(
+      DASHBOARD_PORT,
+      new LiveData(reader),
+      new CloudGraphs(withToken),
+      TIMEZONE
+    );
   }
   const mapper = new FaultMapper(FAULT_MAPPING_LOG);
   if (USERNAME && PASSWORD && GOODSID) {
