@@ -71,7 +71,7 @@ h2 {
 #flow {
   display: block;
   width: 100%;
-  max-width: 560px;
+  max-width: 460px;
   margin: 16px auto 0;
 }
 #flow .wire {
@@ -110,12 +110,12 @@ h2 {
 }
 #flow text {
   fill: var(--ink);
-  font-size: 12px;
+  font-size: 13.5px;
   text-anchor: middle;
 }
 #flow text.name {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 #details {

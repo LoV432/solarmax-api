@@ -40,20 +40,20 @@ async function getJson(url) {
 
 // ---------------------------------------------------------------- energy flow
 const NODES = {
-  solar: { x: 35, y: 26, name: 'Solar' },
-  inverter: { x: 170, y: 26, name: '' },
-  grid: { x: 415, y: 26, name: 'Grid' },
-  battery: { x: 170, y: 176, name: 'Battery' },
-  house: { x: 292, y: 176, name: 'House' },
-  gen: { x: 35, y: 176, name: 'GEN port' },
+  solar: { x: 40, y: 26, name: 'Solar' },
+  inverter: { x: 130, y: 26, name: '' },
+  grid: { x: 280, y: 26, name: 'Grid' },
+  gen: { x: 40, y: 186, name: 'GEN port' },
+  battery: { x: 130, y: 186, name: 'Battery' },
+  house: { x: 205, y: 186, name: 'House' },
 };
 const WIRES = {
-  bus: 'M195 26H292', // Shared by the grid and the house
-  solar: 'M60 26H145',
-  battery: 'M170 50V151',
-  gen: 'M150 46L53 157',
-  house: 'M292 26V151',
-  grid: 'M390 26H292',
+  bus: 'M154 26H205', // Shared by the grid and the house
+  solar: 'M64 26H106',
+  battery: 'M130 50V162',
+  gen: 'M118 48L52 164',
+  house: 'M205 26V162',
+  grid: 'M256 26H205',
 };
 
 function drawFlow() {
@@ -69,9 +69,9 @@ function drawFlow() {
     ([key, { x, y, name }]) => `
       <g id="node-${key}" class="node" transform="translate(${x} ${y})">
         <circle r="24" /><use href="#icon-${key}" />
-        <text class="name" y="38">${name}</text>
-        <text class="value" y="54"></text>
-        ${key === 'battery' ? '<text class="soc" y="70"></text>' : ''}
+        <text class="name" y="40">${name}</text>
+        <text class="value" y="56"></text>
+        ${key === 'battery' ? '<text class="soc" y="73"></text>' : ''}
       </g>`
   );
   $('flow').insertAdjacentHTML('beforeend', wires.join('') + nodes.join(''));
