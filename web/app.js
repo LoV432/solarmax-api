@@ -1,6 +1,6 @@
 const LIVE_MS = 10_000;
 const GRAPH_MS = 150_000;
-const STALE_MS = 60_000;
+const STALE_MS = 100_000; // Readings pause for about a minute during uploads
 const IDLE_WATTS = 10;
 
 const POWER = [

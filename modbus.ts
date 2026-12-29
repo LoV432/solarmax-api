@@ -18,6 +18,10 @@ const IDLE_CLOSE_MS = 1000;
 // The dongle refuses a new connection for about a second after the last one.
 const REOPEN_AFTER_MS = 1500;
 
+// The dongle uploads to the website 2 to 3 seconds after every fifth minute of
+// the clock, and skips the upload when it was recently used over Modbus.
+const UPLOAD_EVERY_MS = 1000 * 60 * 5;
+
 const ERROR_REGISTER = 0x101e; // First of 3 fault registers
 const BATTERY_REGISTER = 0x2000; // Battery SOC
 
@@ -61,7 +65,18 @@ export function codesForBits(bits: Set<string>) {
 }
 
 export class ModbusReader {
-  constructor(private connection: ModbusConnection) {}
+  constructor(
+    private connection: ModbusConnection,
+    private pauseBeforeMs = 0,
+    private pauseAfterMs = 0
+  ) {}
+
+  // How long to leave the dongle alone so it can upload, 0 when it's free
+  pauseLeft(now = Date.now()) {
+    const pause = this.pauseBeforeMs + this.pauseAfterMs;
+    const sinceStart = (now + this.pauseBeforeMs) % UPLOAD_EVERY_MS;
+    return Math.max(0, pause - sinceStart);
+  }
 
   // The dongle misses a request now and then, so a failed read is tried once
   // more before it counts as an error.
@@ -75,6 +90,7 @@ export class ModbusReader {
   }
 
   private async readOnce(): Promise<InverterState> {
+    await sleep(this.pauseLeft());
     const faults: { [register: number]: number } = {};
     const errors = await this.read(ERROR_REGISTER, 3);
     errors.forEach((value, i) => (faults[ERROR_REGISTER + i] = value));

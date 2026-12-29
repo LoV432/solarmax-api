@@ -108,9 +108,11 @@ export class LiveData {
     return this.reading;
   }
 
-  // Returns the last reading when a new one fails. Its time shows how old it is.
+  // Returns the last reading when a new one fails or has to wait for an upload.
+  // Its time shows how old it is.
   async newerThan(ms: number): Promise<Telemetry | null> {
-    if (!this.latest || Date.now() - this.latest.time > ms) {
+    const isOld = !this.latest || Date.now() - this.latest.time > ms;
+    if (isOld && this.reader.pauseLeft() === 0) {
       await this.read().catch((error) => {
         console.error("Dashboard read failed:", error.message);
       });

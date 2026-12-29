@@ -23,6 +23,9 @@ const MODBUS_UNIT_ID = Number(process.env.MODBUS_UNIT_ID || 1);
 const POLL_SECONDS = Number(process.env.POLL_SECONDS || 30);
 
 const MODBUS_KEEP_OPEN = process.env.MODBUS_KEEP_OPEN === "true";
+// Seconds without Modbus before and after every upload to the website
+const CLOUD_PAUSE_BEFORE = Number(process.env.CLOUD_PAUSE_BEFORE || 45);
+const CLOUD_PAUSE_AFTER = Number(process.env.CLOUD_PAUSE_AFTER || 20);
 const APP_BRIDGE = process.env.APP_BRIDGE === "true";
 const APP_ALLOW_WRITES = process.env.APP_ALLOW_WRITES === "true";
 const DASHBOARD_PORT = Number(process.env.DASHBOARD_PORT || 0);
@@ -34,7 +37,7 @@ const TOKEN_MIN_AGE_MS = 1000 * 60 * 5;
 const CLOUD_CHECK_MS = 1000 * 60 * 5;
 const FAULT_CONFIRM_MS = 2000;
 const MAX_RETRY_MS = 1000 * 60;
-const UNREACHABLE_AFTER_MS = 1000 * 60 * 3;
+const UNREACHABLE_AFTER_MS = 1000 * 60 * 4; // Includes a pause for an upload
 
 let globals = {
   lastLogDate: DateTime.now().toUTC(),
@@ -126,13 +129,23 @@ async function runModbus() {
   if (!(POLL_SECONDS >= 5)) {
     throw new Error("POLL_SECONDS must be 5 or more");
   }
+  if (
+    !(CLOUD_PAUSE_BEFORE >= 0 && CLOUD_PAUSE_AFTER >= 0) ||
+    CLOUD_PAUSE_BEFORE + CLOUD_PAUSE_AFTER > 240
+  ) {
+    throw new Error("The cloud pause must be 0 to 240 seconds in total");
+  }
   const connection = new ModbusConnection(
     MODBUS_HOST,
     MODBUS_PORT,
     MODBUS_UNIT_ID,
     MODBUS_KEEP_OPEN
   );
-  const reader = new ModbusReader(connection);
+  const reader = new ModbusReader(
+    connection,
+    CLOUD_PAUSE_BEFORE * 1000,
+    CLOUD_PAUSE_AFTER * 1000
+  );
   if (APP_BRIDGE) {
     startAppBridge(connection, APP_ALLOW_WRITES);
   }
