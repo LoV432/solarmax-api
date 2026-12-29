@@ -78,6 +78,14 @@ export class ModbusReader {
     return Math.max(0, pause - sinceStart);
   }
 
+  // How long until the next pause starts, null when there are no pauses
+  untilPause(now = Date.now()) {
+    if (this.pauseBeforeMs + this.pauseAfterMs === 0) {
+      return null;
+    }
+    return UPLOAD_EVERY_MS - ((now + this.pauseBeforeMs) % UPLOAD_EVERY_MS);
+  }
+
   // The dongle misses a request now and then, so a failed read is tried once
   // more before it counts as an error.
   async readState(): Promise<InverterState> {

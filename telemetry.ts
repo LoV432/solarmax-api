@@ -94,12 +94,34 @@ function checkPlausible({ power, battery, grid }: Telemetry) {
   }
 }
 
+const READ_BEFORE_PAUSE_MS = 10_000;
+
 // Remembers the last reading, so every open dashboard shares the same reads.
 export class LiveData {
   private latest: Telemetry | null = null;
   private reading: Promise<Telemetry> | null = null;
 
-  constructor(private reader: ModbusReader) {}
+  constructor(private reader: ModbusReader) {
+    this.readBeforePause();
+  }
+
+  // Reads shortly before every pause, so a dashboard that is opened during one
+  // has something recent to show.
+  private readBeforePause() {
+    const untilPause = this.reader.untilPause();
+    if (untilPause === null) {
+      return;
+    }
+    const wait = untilPause - READ_BEFORE_PAUSE_MS;
+    if (wait <= 0) {
+      setTimeout(() => this.readBeforePause(), untilPause + 1000);
+      return;
+    }
+    setTimeout(async () => {
+      await this.newerThan(0);
+      this.readBeforePause();
+    }, wait);
+  }
 
   private read(): Promise<Telemetry> {
     this.reading ??= readTelemetry(this.reader)
