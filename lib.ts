@@ -48,8 +48,7 @@ export async function discordBatteryMessage(
     },
   };
 
-  await safeFetch(DISCORD_WEBHOOK, options);
-  console.log(JSON.stringify(options));
+  sendAlert(DISCORD_WEBHOOK, options);
 }
 
 export async function discordLogsMessage(
@@ -101,8 +100,7 @@ export async function discordLogsMessage(
     },
   };
 
-  await safeFetch(DISCORD_WEBHOOK, options);
-  console.log(JSON.stringify(options));
+  sendAlert(DISCORD_WEBHOOK, options);
 }
 
 export async function getToken() {
@@ -281,8 +279,7 @@ export async function discordHealthCheckMessage(status: string) {
     },
   };
 
-  await safeFetch(DISCORD_HEALTH_WEBHOOK || DISCORD_WEBHOOK || '', options);
-  console.log(JSON.stringify(options));
+  sendAlert(DISCORD_HEALTH_WEBHOOK || DISCORD_WEBHOOK || '', options);
 }
 
 export function convertToUTC(dateTimeString: string) {
@@ -299,6 +296,66 @@ export function convertToUTC(dateTimeString: string) {
     return null;
   }
   return utcDateTime;
+}
+
+const ALERT_TIMEOUT_MS = 1000 * 15;
+const ALERT_RETRY_MS = [5, 15, 30, 60].map((seconds) => seconds * 1000);
+const ALERT_GIVE_UP_MS = 1000 * 60 * 60 * 12;
+// Alerts sent right after each other can arrive in the wrong order.
+const ALERT_GAP_MS = 3000;
+
+const alertQueues = new Map<string, Promise<void>>();
+
+// Sends alerts one by one and in order. A failed one is tried again until it
+// arrives, without holding up the caller.
+function sendAlert(url: string, options: RequestInit) {
+  const previous = alertQueues.get(url) ?? Promise.resolve();
+  const createdAt = Date.now();
+  alertQueues.set(
+    url,
+    previous.then(async () => {
+      await deliverAlert(url, options, createdAt);
+      await sleep(ALERT_GAP_MS);
+    })
+  );
+}
+
+async function deliverAlert(
+  url: string,
+  options: RequestInit,
+  createdAt: number
+) {
+  for (let attempt = 0; ; attempt++) {
+    let problem: string;
+    let canRetry = true;
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(ALERT_TIMEOUT_MS),
+      });
+      await response.body?.cancel();
+      if (response.ok) {
+        console.log("Alert sent", JSON.stringify(options));
+        return;
+      }
+      problem = `${response.status} ${response.statusText}`;
+      canRetry = response.status >= 500 || [408, 429].includes(response.status);
+    } catch (error) {
+      const { message, cause } = error as Error;
+      problem = cause instanceof Error ? cause.message : message;
+    }
+    if (!canRetry || Date.now() - createdAt > ALERT_GIVE_UP_MS) {
+      console.error("Alert not sent:", problem, JSON.stringify(options));
+      return;
+    }
+    const wait = ALERT_RETRY_MS[Math.min(attempt, ALERT_RETRY_MS.length - 1)];
+    console.error(`Alert failed, next try in ${wait / 1000}s:`, problem);
+    await sleep(wait);
+  }
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function safeFetch(url: string, options: RequestInit) {

@@ -112,7 +112,6 @@ async function runFaultMapping(mapper: FaultMapper) {
           );
           if (needsAlert) {
             await discordLogsMessage(log.ErrorCode, log.status, log.Time);
-            await sleep(3000);
           }
         }
       });
@@ -201,8 +200,6 @@ async function runModbus() {
             after.has(code) ? "0" : "1",
             DateTime.now().setZone(TIMEZONE).toFormat("yyyy-MM-dd HH:mm:ss")
           );
-          // Same delay as execLogs to keep the messages in order.
-          await sleep(3000);
         }
       }
       if (state.soc !== null) {
@@ -253,10 +250,6 @@ async function getNewLogs(token: string) {
 async function execLogs(token: string) {
   for (const { log } of await getNewLogs(token)) {
     await discordLogsMessage(log.ErrorCode, log.status, log.Time);
-    // Wait for 3 seconds before sending another message.
-    // The messages currently are sent out of order.
-    // This might fix it.
-    await sleep(3000);
   }
 }
 
