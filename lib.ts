@@ -304,6 +304,14 @@ const ALERT_GIVE_UP_MS = 1000 * 60 * 60 * 12;
 // Alerts sent right after each other can arrive in the wrong order.
 const ALERT_GAP_MS = 3000;
 
+// Asked after a failed alert, to tell a dead connection from a problem with the
+// notification service. The first one works without DNS.
+const CONNECTIVITY_CHECKS = {
+  "1.1.1.1": "https://1.1.1.1/cdn-cgi/trace",
+  "google.com": "https://www.google.com/generate_204",
+};
+const CONNECTIVITY_TIMEOUT_MS = 1000 * 5;
+
 const alertQueues = new Map<string, Promise<void>>();
 
 // Sends alerts one by one and in order. A failed one is tried again until it
@@ -341,8 +349,7 @@ async function deliverAlert(
       problem = `${response.status} ${response.statusText}`;
       canRetry = response.status >= 500 || [408, 429].includes(response.status);
     } catch (error) {
-      const { message, cause } = error as Error;
-      problem = cause instanceof Error ? cause.message : message;
+      problem = describeError(error);
     }
     if (!canRetry || Date.now() - createdAt > ALERT_GIVE_UP_MS) {
       console.error("Alert not sent:", problem, JSON.stringify(options));
@@ -350,8 +357,31 @@ async function deliverAlert(
     }
     const wait = ALERT_RETRY_MS[Math.min(attempt, ALERT_RETRY_MS.length - 1)];
     console.error(`Alert failed, next try in ${wait / 1000}s:`, problem);
-    await sleep(wait);
+    await Promise.all([logConnectivity(), sleep(wait)]);
   }
+}
+
+async function logConnectivity() {
+  const results = await Promise.all(
+    Object.entries(CONNECTIVITY_CHECKS).map(async ([name, url]) => {
+      const startedAt = Date.now();
+      try {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(CONNECTIVITY_TIMEOUT_MS),
+        });
+        await response.body?.cancel();
+        return `${name} ok (${Date.now() - startedAt} ms)`;
+      } catch (error) {
+        return `${name} failed (${describeError(error)})`;
+      }
+    })
+  );
+  console.log("Alert connectivity check:", results.join(", "));
+}
+
+function describeError(error: unknown) {
+  const { message, cause } = error as Error;
+  return cause instanceof Error ? cause.message || cause.name : message;
 }
 
 function sleep(ms: number) {
